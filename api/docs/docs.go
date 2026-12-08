@@ -2222,6 +2222,59 @@ const docTemplate = `{
                 }
             }
         },
+        "/indexer/tx/v1/txs/by_account/{accountAddress}/history": {
+            "get": {
+                "description": "Returns up to 100 related transactions oldest-first. Send end_height on the first request, then only cursor. A null next_cursor means the indexed history is exhausted. Indexing and response uploads must be complete through end_height before replay.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transaction"
+                ],
+                "summary": "Get related account transactions through a fixed height",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Related account address",
+                        "name": "accountAddress",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Inclusive cutoff height; required without cursor",
+                        "name": "end_height",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Continuation cursor returned by the previous response",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.TxHistoryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apperror.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apperror.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/indexer/tx/v1/txs/count": {
             "get": {
                 "description": "Retrieve the total number of transactions",
@@ -4172,6 +4225,20 @@ const docTemplate = `{
                 },
                 "tx_response": {
                     "$ref": "#/definitions/dto.TxResponse"
+                }
+            }
+        },
+        "dto.TxHistoryResponse": {
+            "type": "object",
+            "properties": {
+                "next_cursor": {
+                    "type": "string"
+                },
+                "txs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.TxResponse"
+                    }
                 }
             }
         },

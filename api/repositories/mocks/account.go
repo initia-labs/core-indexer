@@ -1,6 +1,8 @@
 package mocks
 
 import (
+	"context"
+
 	"github.com/stretchr/testify/mock"
 
 	"github.com/initia-labs/core-indexer/api/dto"
@@ -15,6 +17,14 @@ type MockAccountRepository struct {
 
 // Ensure MockAccountRepository implements AccountRepositoryI interface
 var _ repositories.AccountRepositoryI = (*MockAccountRepository)(nil)
+
+func (m *MockAccountRepository) GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, error) {
+	args := m.Called(ctx, address, cursor)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]dto.AccountTxHistoryRow), args.Error(1)
+}
 
 // NewMockAccountRepository creates a new mock account repository
 func NewMockAccountRepository() *MockAccountRepository {

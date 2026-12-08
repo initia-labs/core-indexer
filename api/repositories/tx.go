@@ -3,12 +3,14 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"time"
 
 	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -97,7 +99,27 @@ func (r *TxRepository) GetTxByHash(ctx context.Context, hash string) (*dto.TxByH
 		return nil, err
 	}
 	defer tx.Close()
+	return decodeTxResponse(tx)
+}
 
+// GetTxByID reads the exact HASH/HEIGHT selected by the database. Bucket order
+// gives the current uploader's response precedence over older copies.
+func (r *TxRepository) GetTxByID(ctx context.Context, id string) (*dto.TxByHashResponse, error) {
+	for _, bucket := range r.buckets {
+		reader, err := bucket.NewReader(ctx, id, nil)
+		if gcerrors.Code(err) == gcerrors.NotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		defer reader.Close()
+		return decodeTxResponse(reader)
+	}
+	return nil, fmt.Errorf("transaction response unavailable: %s", id)
+}
+
+func decodeTxResponse(tx io.Reader) (*dto.TxByHashResponse, error) {
 	// Read all data into memory to support multiple unmarshal attempts
 	data, err := io.ReadAll(tx)
 	if err != nil {

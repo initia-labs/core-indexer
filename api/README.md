@@ -83,6 +83,76 @@ in ascending order, respectively. A request without pagination parameters
 returns the legacy full result during the Scan API rollout. Paginated requests
 that set `pagination.count_total=false` receive `total: "-1"`.
 
+## Account transaction history
+
+`GET /indexer/tx/v1/txs/by_account/{address}/history` is intended for historical
+replay. The existing `/by_account/{address}` endpoint keeps its frontend
+pagination contract.
+
+Start with an inclusive cutoff height:
+
+```http
+GET /indexer/tx/v1/txs/by_account/init1.../history?end_height=23680323
+```
+
+The response contains `txs` (the same transaction response objects as the legacy
+endpoint) and `next_cursor`. Continue using only the opaque cursor:
+
+```http
+GET /indexer/tx/v1/txs/by_account/init1.../history?cursor=...
+```
+
+Each request returns up to 100 transactions. There are no client pagination or
+limit parameters, and no total count. A final response has `next_cursor: null`;
+an account with no matching history returns `{"txs":[],"next_cursor":null}`.
+The cursor preserves the cutoff and last returned position. Keep using it with
+the same account. Sending both `end_height` and `cursor` returns HTTP 400.
+
+Transactions are **related transactions**, as recorded in `account_transactions`
+from addresses in transaction events. This includes recipients and other event
+addresses, not just the recorded sender. Addresses absent from those events may
+not be represented.
+
+Results are ordered by ascending block height, block index, and transaction ID.
+The ID breaks ties for historical rows whose block index is still the migration
+default; those ties cannot reconstruct execution order without backfilling the
+original indexes. The SQL query uses a height bound and a continuation predicate,
+without `OFFSET`, `COUNT`, or joins to blocks and accounts. The existing
+account/height and transaction primary-key indexes support its lookups; this
+change adds no migration. PostgreSQL query plans and latency should still be
+measured on the target data before production replay.
+
+Transaction responses are read at the exact `HASH/HEIGHT` key, trying configured
+`BUCKETS` in order and continuing only when the object is not found. Both full and
+legacy flat response formats are supported. Missing responses, storage errors,
+and invalid response JSON fail the request rather than returning a partial batch.
+
+Before replay, finish indexing/backfilling the required block range and uploading
+its transaction responses. A fixed cutoff is not a database snapshot: filling a
+gap behind a cursor after replay starts can cause transactions to be missed.
+`next_cursor: null` means the indexed query is exhausted, not proof of chain
+coverage. Save the returned cursor only after successfully processing its batch;
+retrying a request returns the same batch for unchanged indexed data.
+
+```js
+const address = "init1...";
+let cursor = null;
+do {
+  const url = new URL(
+    `/indexer/tx/v1/txs/by_account/${address}/history`,
+    baseUrl,
+  );
+  if (cursor) url.searchParams.set("cursor", cursor);
+  else url.searchParams.set("end_height", "23680323");
+
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Query failed: ${response.status}`);
+  const batch = await response.json();
+  for (const tx of batch.txs) await replay(tx);
+  cursor = batch.next_cursor;
+} while (cursor !== null);
+```
+
 ## Validator uptime window
 
 `GET /indexer/validator/v1/validators/{operatorAddr}/uptime` requires a positive

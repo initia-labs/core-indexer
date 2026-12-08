@@ -26,4 +26,5 @@ func SetupTxRoutes(app *fiber.App, txRepo repositories.TxRepositoryI, accountRep
 	txs.Get("/count", txHandler.GetTxCount)
 	txs.Get("/:tx_hash", txHandler.GetTxByHash)
 	txs.Get("/by_account/:accountAddress", txHandler.GetTxsByAccountAddress)
+	txs.Get("/by_account/:accountAddress/history", txHandler.GetAccountTxHistory)
 }
