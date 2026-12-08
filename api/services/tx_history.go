@@ -7,7 +7,7 @@ import (
 )
 
 func (s *txService) GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) (*dto.TxHistoryResponse, error) {
-	rows, err := s.accountRepo.GetAccountTxHistory(ctx, address, cursor)
+	rows, endHeight, err := s.accountRepo.GetAccountTxHistory(ctx, address, cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -28,6 +28,7 @@ func (s *txService) GetAccountTxHistory(ctx context.Context, address string, cur
 		response.Txs[i] = tx.TxResponse
 	}
 	if hasMore {
+		cursor.EndHeight = endHeight
 		last := rows[len(rows)-1]
 		cursor.BlockHeight = last.BlockHeight
 		cursor.BlockIndex = last.BlockIndex

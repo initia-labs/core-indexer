@@ -35,6 +35,8 @@ func historyApp(t *testing.T) (*fiber.App, *gorm.DB, *blob.Bucket) {
 		`CREATE TABLE transactions (id TEXT PRIMARY KEY, block_index INTEGER NOT NULL, sender TEXT)`,
 		`CREATE TABLE account_transactions (transaction_id TEXT, account_id TEXT, block_height BIGINT, PRIMARY KEY (transaction_id, account_id))`,
 		`CREATE INDEX account_height ON account_transactions (account_id, block_height DESC)`,
+		`CREATE TABLE tracking (chain_id TEXT PRIMARY KEY, latest_informative_block_height BIGINT)`,
+		`INSERT INTO tracking VALUES ('test', 11)`,
 	} {
 		require.NoError(t, conn.Exec(statement).Error)
 	}
@@ -72,9 +74,9 @@ func TestAccountHistoryReplay(t *testing.T) {
 	addHistoryTx(t, conn, bucket, "another-account", 1001, 10, 0)
 
 	var got []string
-	query := "end_height=11"
+	query := ""
 	for pageNumber, size := range []int{100, 100, 25} {
-		res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/0x1/history?"+query, nil))
+		res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/0x1/history"+query, nil))
 		require.NoError(t, err)
 		require.Equal(t, 200, res.StatusCode)
 		var page dto.TxHistoryResponse
@@ -88,7 +90,10 @@ func TestAccountHistoryReplay(t *testing.T) {
 			require.Nil(t, page.NextCursor)
 		} else {
 			require.NotNil(t, page.NextCursor)
-			query = "cursor=" + *page.NextCursor
+			query = "?cursor=" + *page.NextCursor
+			// Indexing can advance during replay, but the cursor must keep the
+			// original checkpoint and exclude the already-present block 12.
+			require.NoError(t, conn.Exec("UPDATE tracking SET latest_informative_block_height = 12").Error)
 		}
 	}
 	require.Equal(t, want, got)
@@ -105,7 +110,7 @@ func TestAccountHistoryFinalAndEmptyBatches(t *testing.T) {
 		address string
 		count   int
 	}{{"0x1", dto.TxHistoryBatchSize}, {"0x2", 0}} {
-		res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/"+tc.address+"/history?end_height=10", nil))
+		res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/"+tc.address+"/history", nil))
 		require.NoError(t, err)
 		require.Equal(t, 200, res.StatusCode)
 		var body map[string]json.RawMessage
@@ -123,17 +128,12 @@ func TestAccountHistoryInvalidRequests(t *testing.T) {
 	// Nil repositories ensure invalid input is rejected before any query.
 	app := fiber.New()
 	SetupTxRoutes(app, nil, nil, &config.Config{})
-	validCursor, err := (dto.TxHistoryCursor{EndHeight: 20, BlockHeight: 10, BlockIndex: 0, TransactionID: "ABC/10"}).Encode()
-	require.NoError(t, err)
 	invalidPosition, err := (dto.TxHistoryCursor{EndHeight: 9, BlockHeight: 10, TransactionID: "ABC/10"}).Encode()
 	require.NoError(t, err)
 	for _, suffix := range []string{
-		"0x1/history", "0x1/history?end_height=0", "0x1/history?end_height=-1",
-		"0x1/history?end_height=abc", "0x1/history?end_height=9223372036854775808",
 		"0x1/history?cursor=invalid", "0x1/history?cursor=e30",
 		"0x1/history?cursor=" + invalidPosition,
-		"0x1/history?end_height=20&cursor=" + validCursor,
-		"invalid-address/history?end_height=20",
+		"invalid-address/history",
 	} {
 		t.Run(suffix, func(t *testing.T) {
 			res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/"+suffix, nil))
@@ -183,7 +183,7 @@ func TestAccountHistoryMissingResponseFailsBatch(t *testing.T) {
 	require.NoError(t, err)
 	hash := addHistoryTx(t, conn, bucket, address.String(), 1, 10, 0)
 	require.NoError(t, bucket.Delete(context.Background(), hash+"/10"))
-	res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/0x1/history?end_height=10", nil), 15000)
+	res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/0x1/history", nil), 15000)
 	require.NoError(t, err)
 	defer res.Body.Close()
 	require.Equal(t, 500, res.StatusCode)
@@ -204,6 +204,7 @@ func TestAccountHistoryCursorBeyondLegacyOffsetCap(t *testing.T) {
 	require.NoError(t, conn.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 10001)
 		INSERT INTO account_transactions SELECT printf('%064X/%d', i, i), ?, i FROM n`, address.String()).Error)
 	hash := addHistoryTx(t, conn, bucket, address.String(), 10002, 10002, 0)
+	require.NoError(t, conn.Exec("DROP TABLE tracking").Error)
 	cursor, err := (dto.TxHistoryCursor{EndHeight: 10002, BlockHeight: 10001, TransactionID: fmt.Sprintf("%064X/10001", 10001)}).Encode()
 	require.NoError(t, err)
 	res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/0x1/history?cursor="+cursor, nil))
@@ -215,4 +216,36 @@ func TestAccountHistoryCursorBeyondLegacyOffsetCap(t *testing.T) {
 	require.Len(t, page.Txs, 1)
 	require.Equal(t, hash, page.Txs[0].TxHash)
 	require.Nil(t, page.NextCursor)
+}
+
+func TestAccountHistoryInitialCheckpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		statement string
+		status    int
+	}{
+		{"no indexed blocks", "UPDATE tracking SET latest_informative_block_height = 0", 200},
+		{"checkpoint read fails", "DROP TABLE tracking", 500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, conn, bucket := historyApp(t)
+			address, err := parser.AccAddressFromString("0x1")
+			require.NoError(t, err)
+			addHistoryTx(t, conn, bucket, address.String(), 1, 1, 0)
+			require.NoError(t, conn.Exec(tc.statement).Error)
+			res, err := app.Test(httptest.NewRequest("GET", "/indexer/tx/v1/txs/by_account/0x1/history", nil))
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, tc.status, res.StatusCode)
+			var body map[string]json.RawMessage
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+			if tc.status == 200 {
+				require.JSONEq(t, "[]", string(body["txs"]))
+				require.Equal(t, "null", string(body["next_cursor"]))
+			} else {
+				require.NotContains(t, body, "txs")
+				require.NotContains(t, body, "next_cursor")
+			}
+		})
+	}
 }

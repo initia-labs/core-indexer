@@ -18,12 +18,12 @@ type MockAccountRepository struct {
 // Ensure MockAccountRepository implements AccountRepositoryI interface
 var _ repositories.AccountRepositoryI = (*MockAccountRepository)(nil)
 
-func (m *MockAccountRepository) GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, error) {
+func (m *MockAccountRepository) GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, int64, error) {
 	args := m.Called(ctx, address, cursor)
 	if args.Get(0) == nil {
-		return nil, args.Error(1)
+		return nil, args.Get(1).(int64), args.Error(2)
 	}
-	return args.Get(0).([]dto.AccountTxHistoryRow), args.Error(1)
+	return args.Get(0).([]dto.AccountTxHistoryRow), args.Get(1).(int64), args.Error(2)
 }
 
 // NewMockAccountRepository creates a new mock account repository

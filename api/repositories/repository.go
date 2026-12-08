@@ -92,7 +92,7 @@ type BlockRepositoryI interface {
 }
 
 type AccountRepositoryI interface {
-	GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, error)
+	GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, int64, error)
 	GetAccountByAccountAddress(accountAddress string) (*db.Account, error)
 	GetAccountProposals(pagination dto.PaginationQuery, accountAddress string) ([]db.Proposal, int64, error)
 	GetAccountTxs(

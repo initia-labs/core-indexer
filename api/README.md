@@ -89,10 +89,12 @@ that set `pagination.count_total=false` receive `total: "-1"`.
 replay. The existing `/by_account/{address}` endpoint keeps its frontend
 pagination contract.
 
-Start with an inclusive cutoff height:
+For a replay target `H`, first wait until
+`GET /indexer/block/v1/latest_informative_block_height` reports a height at least
+`H`. Then start history without query parameters:
 
 ```http
-GET /indexer/tx/v1/txs/by_account/init1.../history?end_height=23680323
+GET /indexer/tx/v1/txs/by_account/init1.../history
 ```
 
 The response contains `txs` (the same transaction response objects as the legacy
@@ -105,8 +107,12 @@ GET /indexer/tx/v1/txs/by_account/init1.../history?cursor=...
 Each request returns up to 100 transactions. There are no client pagination or
 limit parameters, and no total count. A final response has `next_cursor: null`;
 an account with no matching history returns `{"txs":[],"next_cursor":null}`.
-The cursor preserves the cutoff and last returned position. Keep using it with
-the same account. Sending both `end_height` and `cursor` returns HTTP 400.
+There is no client `end_height` parameter. The first request captures the current
+informative checkpoint, and the cursor preserves that height and the last
+returned position. Keep using the cursor with the same account. Later requests
+do not re-read the checkpoint, so advancing indexing does not extend a replay
+already in progress. Results can include transactions above your target `H`, up
+to the checkpoint captured by the server.
 
 Transactions are **related transactions**, as recorded in `account_transactions`
 from addresses in transaction events. This includes recipients and other event
@@ -127,8 +133,9 @@ Transaction responses are read at the exact `HASH/HEIGHT` key, trying configured
 legacy flat response formats are supported. Missing responses, storage errors,
 and invalid response JSON fail the request rather than returning a partial batch.
 
-Before replay, finish indexing/backfilling the required block range and uploading
-its transaction responses. A fixed cutoff is not a database snapshot: filling a
+The informative checkpoint tracks database indexing; response uploads can still
+lag. Retry a failed request with the same cursor. Finish any historical backfills
+before replay: the fixed checkpoint is not a database snapshot, and filling a
 gap behind a cursor after replay starts can cause transactions to be missed.
 `next_cursor: null` means the indexed query is exhausted, not proof of chain
 coverage. Save the returned cursor only after successfully processing its batch;
@@ -143,7 +150,6 @@ do {
     baseUrl,
   );
   if (cursor) url.searchParams.set("cursor", cursor);
-  else url.searchParams.set("end_height", "23680323");
 
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Query failed: ${response.status}`);

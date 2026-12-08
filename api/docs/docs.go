@@ -2224,14 +2224,14 @@ const docTemplate = `{
         },
         "/indexer/tx/v1/txs/by_account/{accountAddress}/history": {
             "get": {
-                "description": "Returns up to 100 related transactions oldest-first. Send end_height on the first request, then only cursor. A null next_cursor means the indexed history is exhausted. Indexing and response uploads must be complete through end_height before replay.",
+                "description": "Start without query parameters, then follow cursor. The server captures the current informative height on the first request and preserves it in the cursor. Returns up to 100 related transactions oldest-first; next_cursor is null when complete. Unavailable transaction responses fail the request and can be retried.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Transaction"
                 ],
-                "summary": "Get related account transactions through a fixed height",
+                "summary": "Get related account transaction history",
                 "parameters": [
                     {
                         "type": "string",
@@ -2239,12 +2239,6 @@ const docTemplate = `{
                         "name": "accountAddress",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Inclusive cutoff height; required without cursor",
-                        "name": "end_height",
-                        "in": "query"
                     },
                     {
                         "type": "string",

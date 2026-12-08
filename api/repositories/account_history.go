@@ -4,10 +4,18 @@ import (
 	"context"
 
 	"github.com/initia-labs/core-indexer/api/dto"
+	"github.com/initia-labs/core-indexer/pkg/db"
 )
 
 // GetAccountTxHistory reads one extra row to determine whether history continues.
-func (r *AccountRepository) GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, error) {
+func (r *AccountRepository) GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, int64, error) {
+	if cursor.TransactionID == "" {
+		height, err := db.GetLatestInformativeBlockHeight(ctx, r.db)
+		if err != nil {
+			return nil, 0, err
+		}
+		cursor.EndHeight = height
+	}
 	rows := make([]dto.AccountTxHistoryRow, 0)
 	query := r.db.WithContext(ctx).
 		Table("account_transactions AS a").
@@ -23,5 +31,5 @@ func (r *AccountRepository) GetAccountTxHistory(ctx context.Context, address str
 	}
 	err := query.Order("a.block_height ASC, t.block_index ASC, a.transaction_id ASC").
 		Limit(dto.TxHistoryBatchSize + 1).Scan(&rows).Error
-	return rows, err
+	return rows, cursor.EndHeight, err
 }
