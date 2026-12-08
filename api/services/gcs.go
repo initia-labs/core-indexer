@@ -178,6 +178,16 @@ func (g *GCSManager) retryWithBackoff(ctx context.Context, fn func() error) erro
 }
 
 func (g *GCSManager) QueryTxs(ctx context.Context, hashes []string) ([]*dto.TxByHashResponse, error) {
+	return g.queryTxs(ctx, hashes, g.repo.GetTxByHash)
+}
+
+func (g *GCSManager) QueryTxsByID(ctx context.Context, ids []string) ([]*dto.TxByHashResponse, error) {
+	return g.queryTxs(ctx, ids, g.repo.GetTxByID)
+}
+
+// IDs include height, so exact historical responses do not share cache keys
+// with the legacy hash-only lookup of the latest response.
+func (g *GCSManager) queryTxs(ctx context.Context, hashes []string, fetch func(context.Context, string) (*dto.TxByHashResponse, error)) ([]*dto.TxByHashResponse, error) {
 	if len(hashes) == 0 {
 		return []*dto.TxByHashResponse{}, nil
 	}
@@ -210,7 +220,7 @@ func (g *GCSManager) QueryTxs(ctx context.Context, hashes []string) ([]*dto.TxBy
 			var err error
 
 			err = g.retryWithBackoff(ctx, func() error {
-				tx, err = g.repo.GetTxByHash(ctx, hash)
+				tx, err = fetch(ctx, hash)
 				return err
 			})
 			if err != nil {

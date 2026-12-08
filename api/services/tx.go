@@ -10,6 +10,7 @@ import (
 )
 
 type TxService interface {
+	GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) (*dto.TxHistoryResponse, error)
 	GetTxByHash(ctx context.Context, hash string) (*dto.TxByHashResponse, error)
 	GetTxCount() (*dto.TxCountResponse, error)
 	GetTxs(pagination *dto.PaginationQuery) (*dto.TxsModelResponse, error)

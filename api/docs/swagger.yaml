@@ -867,6 +867,15 @@ definitions:
       tx_response:
         $ref: '#/definitions/dto.TxResponse'
     type: object
+  dto.TxHistoryResponse:
+    properties:
+      next_cursor:
+        type: string
+      txs:
+        items:
+          $ref: '#/definitions/dto.TxResponse'
+        type: array
+    type: object
   dto.TxModel:
     properties:
       hash:
@@ -2701,6 +2710,41 @@ paths:
           schema:
             $ref: '#/definitions/apperror.Response'
       summary: Get transactions by account address
+      tags:
+      - Transaction
+  /indexer/tx/v1/txs/by_account/{accountAddress}/history:
+    get:
+      description: Start without query parameters, then follow cursor. The server
+        captures the current informative height on the first request and preserves
+        it in the cursor. Returns up to 100 related transactions oldest-first; next_cursor
+        is null when complete. Unavailable transaction responses fail the request
+        and can be retried.
+      parameters:
+      - description: Related account address
+        in: path
+        name: accountAddress
+        required: true
+        type: string
+      - description: Continuation cursor returned by the previous response
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TxHistoryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apperror.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apperror.Response'
+      summary: Get related account transaction history
       tags:
       - Transaction
   /indexer/tx/v1/txs/count:

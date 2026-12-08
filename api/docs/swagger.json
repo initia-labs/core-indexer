@@ -2215,6 +2215,53 @@
                 }
             }
         },
+        "/indexer/tx/v1/txs/by_account/{accountAddress}/history": {
+            "get": {
+                "description": "Start without query parameters, then follow cursor. The server captures the current informative height on the first request and preserves it in the cursor. Returns up to 100 related transactions oldest-first; next_cursor is null when complete. Unavailable transaction responses fail the request and can be retried.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transaction"
+                ],
+                "summary": "Get related account transaction history",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Related account address",
+                        "name": "accountAddress",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Continuation cursor returned by the previous response",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.TxHistoryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apperror.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apperror.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/indexer/tx/v1/txs/count": {
             "get": {
                 "description": "Retrieve the total number of transactions",
@@ -4165,6 +4212,20 @@
                 },
                 "tx_response": {
                     "$ref": "#/definitions/dto.TxResponse"
+                }
+            }
+        },
+        "dto.TxHistoryResponse": {
+            "type": "object",
+            "properties": {
+                "next_cursor": {
+                    "type": "string"
+                },
+                "txs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.TxResponse"
+                    }
                 }
             }
         },

@@ -76,6 +76,7 @@ type ProposalRepositoryI interface {
 // TxRepositoryI defines the interface for transaction data access operations
 type TxRepositoryI interface {
 	GetTxByHash(ctx context.Context, hash string) (*dto.TxByHashResponse, error)
+	GetTxByID(ctx context.Context, id string) (*dto.TxByHashResponse, error)
 	GetTxCount() (*int64, error)
 	GetTxs(pagination *dto.PaginationQuery) ([]dto.TxModel, int64, error)
 }
@@ -91,6 +92,7 @@ type BlockRepositoryI interface {
 }
 
 type AccountRepositoryI interface {
+	GetAccountTxHistory(ctx context.Context, address string, cursor dto.TxHistoryCursor) ([]dto.AccountTxHistoryRow, int64, error)
 	GetAccountByAccountAddress(accountAddress string) (*db.Account, error)
 	GetAccountProposals(pagination dto.PaginationQuery, accountAddress string) ([]db.Proposal, int64, error)
 	GetAccountTxs(
